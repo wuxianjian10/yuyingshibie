@@ -58,6 +58,8 @@ jobs:
         run: |
           @'
           import ctypes
+          import hashlib
+          import re
           import subprocess
           import tempfile
           import time
@@ -124,6 +126,18 @@ jobs:
               'python_sources': sum(1 for path in (package_root / 'LunaTranslator').rglob('*.py')),
               'package_files': sum(1 for path in package_root.rglob('*') if path.is_file()),
           })
+          manifest = Path('NativeImpl/exec/checksigs.hpp').read_text(encoding='utf-8')
+          digest_rows = re.findall(r'\{L"([^"]+)", \{parse_hex_string\("([0-9a-f]{64})"\)\}\}', manifest)
+          mismatches = []
+          for relative, expected in digest_rows:
+              path = package_root / Path(relative)
+              if not path.is_file():
+                  mismatches.append((relative, 'missing'))
+              else:
+                  actual = hashlib.sha256(path.read_bytes()).hexdigest()
+                  if actual != expected:
+                      mismatches.append((relative, actual[:16] + ' != ' + expected[:16]))
+          print('packaged GUI integrity manifest:', {'entries': len(digest_rows), 'mismatches': mismatches[:20], 'mismatch_count': len(mismatches)})
 
           with tempfile.TemporaryDirectory(prefix='luna-diagnose-') as profile:
               profile_path = Path(profile)
