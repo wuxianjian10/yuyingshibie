@@ -427,7 +427,7 @@ def _speech_download_widget():
     rows[1][1].clicked.connect(
         lambda: _open_speech_url("https://lunatranslator.org/Resource/DirectLiveCaptions.zip")
     )
-    for language, locale in (("EN", "en-US"), ("KO", "ko-KR"), ("JA", "ja-JP")):
+    for language, locale in (("英语", "en-US"), ("韩语", "ko-KR"), ("日语", "ja-JP")):
         pfn = "MicrosoftWindows.Speech.{}.1_cw5n1h2txyewy".format(locale)
         line = QLineEdit(pfn)
         line.setReadOnly(True)
@@ -501,7 +501,7 @@ def _refresh_speech_models(self):
     combo.setCurrentData(selected if selected in paths else (paths[0] if paths else None))
     combo.blockSignals(False)
     if paths:
-        globalconfig["sourcestatus2"]["mssr"]["path"] = combo.currentData()
+        globalconfig["sourcestatus2"]["mssr"]["path"] = combo.getCurrentData()
 
 
 def hhfordirect(self, __vis, paths):
@@ -604,6 +604,11 @@ def modesW(self, __vis, paths):
 
 def _setlazywidgetenabled(self, attr, en):
     """懒构建的设置控件可能尚未创建（折叠区未展开过）。"""
+    controls = getattr(self, "_sr_active_controls", None) if attr == "_srsettingswidget" else None
+    if controls is not None:
+        for control in controls:
+            control.setEnabled(en)
+        return
     w = getattr(self, attr, None)
     if w is not None:
         w.setEnabled(en)
@@ -628,8 +633,10 @@ def getsrgrid(self):
     layout.addWidget(process_row)
     layout.addWidget(__w)
     layout.addWidget(downloads)
-    outer.setEnabled(globalconfig["sourcestatus2"]["mssr"]["use"])
+    # Downloads remain available before speech recognition is enabled.
+    process_row.setEnabled(globalconfig["sourcestatus2"]["mssr"]["use"])
     self._srsettingswidget = outer
+    self._sr_active_controls = (__w, process_row)
 
     return [
         [outer],
