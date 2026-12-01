@@ -164,6 +164,8 @@ jobs:
                   print('packaged GUI report:', report.read_text(encoding='utf-8')[:12000])
           '@ | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'diagnose_gui.py') -Encoding UTF8
           python (Join-Path $env:RUNNER_TEMP 'diagnose_gui.py')
+          Get-Item build/LunaTranslator_x64/LunaTranslator.exe | Format-List FullName,Length,CreationTimeUtc
+          Get-AuthenticodeSignature build/LunaTranslator_x64/LunaTranslator.exe | Format-List Status,StatusMessage,SignerCertificate
 
       - name: Run packaged GUI smoke test
         shell: pwsh
