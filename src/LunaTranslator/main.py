@@ -311,7 +311,15 @@ if __name__ == "__main__":
     checkrunning(args)
     startwithgameuid, error = checkargs(args)
     mayberror(error)
-    loadmainui(startwithgameuid)
+    try:
+        loadmainui(startwithgameuid)
+    except Exception:
+        if args.smoke_report:
+            import json
+            from traceback import format_exc
+            with open(args.smoke_report, "w", encoding="utf-8") as output:
+                json.dump({"ok": False, "stage": "loadmainui", "error": format_exc()}, output)
+        raise
     if args.smoke_report:
         import json
         from qtsymbols import QTimer
