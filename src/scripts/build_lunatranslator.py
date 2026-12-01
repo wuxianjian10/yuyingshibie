@@ -431,9 +431,28 @@ if __name__ == "__main__":
         os.system(f"robocopy NativeImpl/builds/_x64_{target} files/DLL64 *.dll")
 
         os.system(f"python {os.path.join(rootthisfiledir,'getllamacppinfo.py')}")
-        os.system(
-            f"python {os.path.join(rootthisfiledir,'collectall.py')} {arch} {target}"
-        )
+        package_init = os.path.join(rootDir, "LunaTranslator", "__init__.py")
+        with open(package_init, "rb") as package_init_file:
+            original_package_init = package_init_file.read()
+        try:
+            # The launcher imports BASEOBJECT from the package.  Keep the
+            # source package marker intact, but export the implementation in
+            # the assembled package so Python resolves the same public API.
+            if b"BASEOBJECT" not in original_package_init:
+                with open(package_init, "w", encoding="utf-8") as package_init_file:
+                    package_init_file.write("from .LunaTranslator import BASEOBJECT\n")
+            subprocess.run(
+                [
+                    sys.executable,
+                    os.path.join(rootthisfiledir, "collectall.py"),
+                    arch,
+                    target,
+                ],
+                check=True,
+            )
+        finally:
+            with open(package_init, "wb") as package_init_file:
+                package_init_file.write(original_package_init)
     elif sys.argv[1] == "exedlls":
         os.makedirs("../collect")
         for _ in (
