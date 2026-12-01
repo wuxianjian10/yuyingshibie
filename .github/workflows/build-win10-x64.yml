@@ -52,6 +52,41 @@ jobs:
         working-directory: src
         run: python scripts/build_lunatranslator.py merge x64 win10
 
+      - name: Diagnose packaged GUI startup
+        shell: pwsh
+        working-directory: src
+        run: |
+          @'
+          import json
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          import sys
+
+          executable = Path('build/LunaTranslator_x64/LunaTranslator.exe').resolve()
+          with tempfile.TemporaryDirectory(prefix='luna-diagnose-') as profile:
+              profile_path = Path(profile)
+              report = profile_path / 'gui-report.json'
+              process = subprocess.Popen(
+                  [str(executable), '--userconfig', str(profile_path / 'userconfig'), '--smoke-report', str(report)],
+                  cwd=executable.parent,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              try:
+                  stdout, stderr = process.communicate(timeout=45)
+              except subprocess.TimeoutExpired:
+                  subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], check=False)
+                  stdout, stderr = process.communicate(timeout=10)
+              print('packaged GUI exit code:', process.returncode)
+              print('packaged GUI stdout (tail):', stdout[-4000:])
+              print('packaged GUI stderr (tail):', stderr[-8000:])
+              if report.exists():
+                  print('packaged GUI report:', report.read_text(encoding='utf-8')[:12000])
+          '@ | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'diagnose_gui.py') -Encoding UTF8
+          python (Join-Path $env:RUNNER_TEMP 'diagnose_gui.py')
+
       - name: Run packaged GUI smoke test
         shell: pwsh
         run: python src/scripts/smoke_gui.py src/build/LunaTranslator_x64/LunaTranslator.exe
