@@ -72,8 +72,10 @@ def run_smoke(executable: Path, timeout: float) -> None:
             [str(executable), "--userconfig", str(profile_path / "userconfig"), "--smoke-report", str(report)],
             cwd=executable.parent,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            # Keep the launcher traceback visible in the Actions log.  The
+            # packaged launcher redirects Python errors to its inherited console.
+            stdout=None,
+            stderr=None,
         )
         try:
             deadline = time.monotonic() + timeout

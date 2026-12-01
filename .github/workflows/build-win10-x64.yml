@@ -57,9 +57,113 @@ jobs:
         shell: pwsh
         run: python src/scripts/smoke_gui.py src/build/LunaTranslator_x64/LunaTranslator.exe
 
-      - name: Upload Windows x64 artifact
+      - name: Capture packaged GUI diagnostics
+        if: always()
+        shell: pwsh
+        working-directory: src
+        run: |
+          @'
+          import ctypes
+          import json
+          import os
+          import subprocess
+          import tempfile
+          import time
+          from pathlib import Path
+
+          user32 = ctypes.windll.user32
+          enum_windows = user32.EnumWindows
+          is_window_visible = user32.IsWindowVisible
+          get_window_text_length = user32.GetWindowTextLengthW
+          get_window_text = user32.GetWindowTextW
+          get_window_thread_process_id = user32.GetWindowThreadProcessId
+          callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+          def text(hwnd):
+              length = get_window_text_length(hwnd)
+              buffer = ctypes.create_unicode_buffer(length + 1)
+              get_window_text(hwnd, buffer, length + 1)
+              return buffer.value
+
+          def visible_windows(pid=None):
+              found = []
+
+              @callback_type
+              def callback(hwnd, _):
+                  if not is_window_visible(hwnd):
+                      return True
+                  owner = ctypes.c_ulong()
+                  get_window_thread_process_id(hwnd, ctypes.byref(owner))
+                  if pid is None or owner.value == pid:
+                      title = text(hwnd)
+                      if title:
+                          found.append({'hwnd': int(hwnd), 'pid': owner.value, 'title': title})
+                  return True
+
+              enum_windows(callback, 0)
+              return found
+
+          root = Path.cwd().parent
+          package = root / 'src' / 'build' / 'LunaTranslator_x64'
+          executable = package / 'LunaTranslator.exe'
+          out = root / 'diagnostics'
+          out.mkdir(exist_ok=True)
+          record = {
+              'executable': str(executable),
+              'exists': executable.is_file(),
+              'size': executable.stat().st_size if executable.is_file() else None,
+              'package_files': sum(1 for path in package.rglob('*') if path.is_file()) if package.is_dir() else 0,
+              'windows_before': visible_windows(),
+          }
+          with tempfile.TemporaryDirectory(prefix='luna-live-diagnose-') as profile:
+              profile_path = Path(profile)
+              report = profile_path / 'gui-report.json'
+              process = subprocess.Popen(
+                  [str(executable), '--userconfig', str(profile_path / 'userconfig'), '--smoke-report', str(report)],
+                  cwd=executable.parent,
+                  stdin=subprocess.DEVNULL,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              deadline = time.monotonic() + 20
+              samples = []
+              while time.monotonic() < deadline and process.poll() is None:
+                  samples.append({'t': time.time(), 'windows': visible_windows(process.pid)})
+                  time.sleep(0.25)
+              if process.poll() is None:
+                  samples.append({'t': time.time(), 'windows': visible_windows(process.pid)})
+                  subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], check=False)
+              stdout, stderr = process.communicate(timeout=10)
+              record.update({
+                  'pid': process.pid,
+                  'returncode': process.returncode,
+                  'windows_samples': samples,
+                  'stdout': stdout[-12000:],
+                  'stderr': stderr[-12000:],
+                  'report': report.read_text(encoding='utf-8') if report.exists() else None,
+                  'windows_after': visible_windows(),
+              })
+          (out / 'gui-launch.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
+          print(json.dumps(record, indent=2))
+          $packagedExecutable = Join-Path $env:GITHUB_WORKSPACE 'src/build/LunaTranslator_x64/LunaTranslator.exe'
+          Get-Item $packagedExecutable | Format-List FullName,Length,CreationTimeUtc
+          Get-AuthenticodeSignature $packagedExecutable | Format-List Status,StatusMessage
+          where.exe cdb.exe 2>$null
+          where.exe dumpbin.exe 2>$null
+          Get-WinEvent -LogName Application -MaxEvents 30 -ErrorAction SilentlyContinue |
+            Where-Object { $_.TimeCreated -gt (Get-Date).AddMinutes(-10) } |
+            Select-Object TimeCreated,ProviderName,Id,LevelDisplayName,Message |
+            Out-File (Join-Path $env:GITHUB_WORKSPACE 'diagnostics/application-events.txt') -Width 300
+          '@ | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'capture_gui.py') -Encoding UTF8
+          python (Join-Path $env:RUNNER_TEMP 'capture_gui.py')
+
+      - name: Upload Windows x64 package and diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: LunaTranslator_x64_win10
-          path: src/build/LunaTranslator_x64
+          name: LunaTranslator_x64_win10_diagnostics
+          path: |
+            src/build/LunaTranslator_x64
+            diagnostics
           if-no-files-found: error
