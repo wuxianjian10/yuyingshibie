@@ -104,6 +104,27 @@ jobs:
               return found
 
           executable = Path('build/LunaTranslator_x64/LunaTranslator.exe').resolve()
+          package_root = executable.parent
+          required = [
+              package_root / 'files' / 'runtime3.13-64' / 'python3.dll',
+              package_root / 'LunaTranslator' / 'main.py',
+              package_root / 'files' / 'DLL64' / 'NativeUtils.dll',
+              package_root / 'files' / 'DLL64' / 'CVUtils.dll',
+              package_root / 'files' / 'DLL64' / 'onnxruntime.dll',
+              package_root / 'files' / 'DLL64' / 'DirectML.dll',
+              package_root / 'files' / 'LunaHook' / 'LunaHost64.dll',
+              package_root / 'files' / 'LunaHook' / 'LunaHook64.dll',
+              package_root / 'files' / 'LunaHook' / 'LunaTmpFontLoader.dll',
+              package_root / 'files' / 'LunaSubprocess32.exe',
+              package_root / 'files' / 'LunaSubprocess64.exe',
+              package_root / 'files' / 'Magpie' / 'Magpie.Core.exe',
+          ]
+          print('packaged GUI missing required files:', [str(path.relative_to(package_root)) for path in required if not path.is_file()])
+          print('packaged GUI file counts:', {
+              'python_sources': sum(1 for path in (package_root / 'LunaTranslator').rglob('*.py')),
+              'package_files': sum(1 for path in package_root.rglob('*') if path.is_file()),
+          })
+
           with tempfile.TemporaryDirectory(prefix='luna-diagnose-') as profile:
               profile_path = Path(profile)
               report = profile_path / 'gui-report.json'
