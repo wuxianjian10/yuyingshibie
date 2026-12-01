@@ -48,6 +48,19 @@ def doisfile(file: str):
 
 
 def safestartfile(f):
+    from urllib.parse import urlsplit
+
+    if not isinstance(f, (str, bytes, os.PathLike)):
+        return
+    f = os.fsdecode(f).strip()
+    if not f or f.startswith(("\\\\", "//")):
+        return
+    parsed = urlsplit(f)
+    if parsed.scheme in ("http", "https"):
+        if not parsed.netloc:
+            return
+    elif not os.path.exists(f):
+        return
 
     # startfile在windows上，有时会谜之把http链接当成exe用run导致崩溃
     windows.ShellExecute(
@@ -261,6 +274,7 @@ def create_argparser():
     parser.add_argument("--URLProtocol", required=False)
     parser.add_argument("--Exec", required=False)
     parser.add_argument("--userconfig", required=False)
+    parser.add_argument("--smoke-report", required=False)
     args = parser.parse_args()
     return args
 
@@ -298,4 +312,36 @@ if __name__ == "__main__":
     startwithgameuid, error = checkargs(args)
     mayberror(error)
     loadmainui(startwithgameuid)
+    if args.smoke_report:
+        import json
+        from qtsymbols import QTimer
+
+        def verify_packaged_ui():
+            report = {"ok": False}
+            try:
+                from gui.setting.textinput import getsrgrid
+                for key, source in globalconfig["sourcestatus2"].items():
+                    source["use"] = key == "mssr"
+                globalconfig["sourcestatus2"]["mssr"]["processloopback"] = True
+                ui = gobject.base.translation_ui
+                entries = list(ui.create_buttons())
+                keys = {entry[3] for entry in entries}
+                required = {"mssr_process_toggle", "mssr_process_crosshair"}
+                assert required <= keys, "missing process toolbar callbacks"
+                assert all(ui.buttondisplaychecker(key) for key in required), "process buttons hidden"
+                grid = getsrgrid(gobject.base.settin_ui)
+                assert grid, "empty speech settings"
+                gobject.base.createattachprocess()
+                assert gobject.base.AttachProcessDialog is not None, "process dialog missing"
+                gobject.base.AttachProcessDialog.close()
+                report = {"ok": True, "toolbar": sorted(required), "speech_settings": True, "process_dialog": True}
+            except Exception:
+                from traceback import format_exc
+                report["error"] = format_exc()
+            with open(args.smoke_report, "w", encoding="utf-8") as output:
+                json.dump(report, output)
+            app.exit(0 if report["ok"] else 1)
+
+        from myutils.config import globalconfig
+        QTimer.singleShot(1000, verify_packaged_ui)
     app.exit(app.exec())

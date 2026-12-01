@@ -549,6 +549,14 @@ class TranslatorWindow(resizableframeless):
                 lambda: gobject.base.createattachprocess(),
             ),
             (
+                "mssr_process_toggle",
+                buttonfunctions(
+                    clicked=gobject.base.toggle_mssr_processloopback,
+                    colorstate=lambda: gobject.base.mssr_processloopback_enabled,
+                ),
+            ),
+            ("mssr_process_crosshair", lambda: gobject.base.createattachprocess()),
+            (
                 "selecttext",
                 lambda: gobject.base.hookselectdialog.showsignal.emit(),
             ),

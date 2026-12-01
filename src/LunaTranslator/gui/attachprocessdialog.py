@@ -23,6 +23,7 @@ class AttachProcessDialog(saveposwindow):
 
     def selectwindowcallback(self, pid, hwnd):
         self.button.setChecked(True)
+        self.button.setEnabled(True)
         if not pid:
             # 右键取消：恢复界面，不改已有选择
             self.setEnabled(True)

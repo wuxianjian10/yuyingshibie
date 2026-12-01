@@ -302,6 +302,8 @@
             "locktoolsbutton",
             "gamepad_new",
             "selectgame",
+            "mssr_process_toggle",
+            "mssr_process_crosshair",
             "selecttext",
             "selectocrrange",
             "hideocrrange",
@@ -378,6 +380,21 @@
                 "icon": "fa.lock",
                 "icon2": "fa.unlock",
                 "align": 2
+            },
+            "mssr_process_toggle": {
+                "use": true,
+                "tip": "进程音频识别：开启/关闭",
+                "icon": "fa.volume-high",
+                "icon2": "fa.volume-xmark",
+                "align": 2,
+                "belong": ["mssr"]
+            },
+            "mssr_process_crosshair": {
+                "use": true,
+                "tip": "选择监听进程/窗口",
+                "icon": "fa.crosshairs",
+                "align": 2,
+                "belong": ["mssr"]
             },
             "selectgame": {
                 "use": true,
@@ -1321,7 +1338,8 @@
             "use": false,
             "refreshinterval": 1.5,
             "refreshinterval2": 1.5,
-            "mode": "indirect",
+            "mode": "direct",
+            "processloopback": true,
             "hidewindow": true,
             "autokill": true
         },

@@ -224,14 +224,11 @@ def get_cmake_args(arch, target):
         config = "-DWIN10ABOVE=OFF"
     elif target == "winxp":
         config = "-DWINXP=ON -DWIN10ABOVE=OFF"
-    if 0:
-        vsver = (
-            "Visual Studio 17 2022" if target == "winxp" else "Visual Studio 18 2026"
-        )
-        Tool = "v141_xp" if target == "winxp" else f"host={arch}"
-    else:
-        vsver = "Visual Studio 18 2026"
-        Tool = f"host={arch}"
+    # Keep the runner-specific generator/toolset out of the build logic.  The
+    # hosted Windows 2022 image provides VS 17; newer images can select their
+    # installed generator through the environment without changing this file.
+    vsver = os.environ.get("LUNA_CMAKE_GENERATOR", "Visual Studio 17 2022")
+    Tool = os.environ.get("LUNA_CMAKE_TOOLSET", f"host={arch}")
     args = f'-G "{vsver}" -A {archA} -T {Tool}'
     return config, args
 
@@ -278,20 +275,28 @@ def buildhook(arch, target, hookonly=False):
 
     config, args = get_cmake_args(arch, target)
     subprocess.run(
-        f"cmake {config} -DBUILD_HOST=OFF ./CMakeLists.txt {args} -B ./build/{arch}_{target}_2"
+        f"cmake {config} -DBUILD_HOST=OFF ./CMakeLists.txt {args} -B ./build/{arch}_{target}_2",
+        check=True,
+        shell=True,
     )
     subprocess.run(
-        f"cmake --build ./build/{arch}_{target}_2 --config Release --target ALL_BUILD -j {os.cpu_count()}"
+        f"cmake --build ./build/{arch}_{target}_2 --config Release --target ALL_BUILD -j {os.cpu_count()}",
+        check=True,
+        shell=True,
     )
     if hookonly:
         return
     if target != "win10":
         config += " -DUSE_VC_LTL=ON "
     subprocess.run(
-        f"cmake {config} -DBUILD_HOOK=OFF ./CMakeLists.txt {args} -B ./build/{arch}_{target}_1"
+        f"cmake {config} -DBUILD_HOOK=OFF ./CMakeLists.txt {args} -B ./build/{arch}_{target}_1",
+        check=True,
+        shell=True,
     )
     subprocess.run(
-        f"cmake --build ./build/{arch}_{target}_1 --config Release --target ALL_BUILD -j {os.cpu_count()}"
+        f"cmake --build ./build/{arch}_{target}_1 --config Release --target ALL_BUILD -j {os.cpu_count()}",
+        check=True,
+        shell=True,
     )
     loop_parse_file(target)
 
@@ -300,7 +305,8 @@ def buildPlugins(arch, target, configx="", sexe=False):
     os.chdir(rootDir + "/NativeImpl")
     config, args = get_cmake_args(arch, target)
 
-    sysver = " -DCMAKE_SYSTEM_VERSION=10.0.26621.0 "
+    system_version = os.environ.get("LUNA_CMAKE_SYSTEM_VERSION", "").strip()
+    sysver = f" -DCMAKE_SYSTEM_VERSION={system_version} " if system_version else ""
 
     if arch == "x86" and target == "win10":
         # 对于64位会使用自带的vcrt，win7/xp会静态编译，仅win10 LunaSubprocess32这个文件可能会缺少vcrt，因此把它也静态编译以避免无法运行导致注入失败。
@@ -309,10 +315,14 @@ def buildPlugins(arch, target, configx="", sexe=False):
     if sexe:
         config += " -DBUILD_S_EXE_ONLY=ON"
     subprocess.run(
-        f"cmake {config} ./CMakeLists.txt {args} -B ./build/{arch}_{target} {sysver}"
+        f"cmake {config} ./CMakeLists.txt {args} -B ./build/{arch}_{target} {sysver}",
+        check=True,
+        shell=True,
     )
     subprocess.run(
-        f"cmake --build ./build/{arch}_{target} --config Release --target ALL_BUILD -j {os.cpu_count()}"
+        f"cmake --build ./build/{arch}_{target} --config Release --target ALL_BUILD -j {os.cpu_count()}",
+        check=True,
+        shell=True,
     )
     loop_parse_file(target)
     os.chdir(rootDir)
@@ -379,9 +389,7 @@ if __name__ == "__main__":
         arch = sys.argv[2]
         pythonversion = sys.argv[3]
         target = sys.argv[4]
-        py37Path = (
-            f"C:\\hostedtoolcache\\windows\\Python\\{pythonversion}\\{arch}\\python.exe"
-        )
+        py37Path = os.environ.get("LUNA_PYTHON", sys.executable)
         os.chdir(rootDir)
         subprocess.run(f"{py37Path} -m pip install --upgrade pip")
         if 1:  # target == "win7":
@@ -409,8 +417,12 @@ if __name__ == "__main__":
         shutil.copytree(
             f"NativeImpl/LunaHook/builds/Release_{target}", "files/LunaHook"
         )
-        shutil.copytree(f"NativeImpl/builds/_x64_{target}", "NativeImpl/builds")
-        shutil.copytree(f"NativeImpl/builds/_x86_{target}", "NativeImpl/builds")
+        shutil.copytree(
+            f"NativeImpl/builds/_x64_{target}", "NativeImpl/builds", dirs_exist_ok=True
+        )
+        shutil.copytree(
+            f"NativeImpl/builds/_x86_{target}", "NativeImpl/builds", dirs_exist_ok=True
+        )
         os.makedirs("files/DLL32")
         shutil.copy(f"NativeImpl/builds/_x86_{target}/LunaSubprocess32.exe", "files")
         os.system(f"robocopy NativeImpl/builds/_x86_{target} files/DLL32 *.dll")

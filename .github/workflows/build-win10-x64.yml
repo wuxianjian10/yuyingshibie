@@ -1,0 +1,64 @@
+name: Build Windows x64 Win10
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      # windows-2022 has VS 2022; no XP workload or signing service is needed.
+      LUNA_CMAKE_GENERATOR: Visual Studio 17 2022
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13 x64
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.13'
+          architecture: x64
+
+      - name: Compile Python sources
+        shell: pwsh
+        run: python -m compileall -q src
+
+      - name: Run process audio unit tests when present
+        shell: pwsh
+        run: |
+          if (Test-Path tests/test_process_audio.py) {
+            python -m unittest discover -s tests -p 'test*.py' -v
+          } else {
+            Write-Host 'tests/test_process_audio.py not present; skipping optional test discovery.'
+          }
+
+      - name: Build native C++ outputs
+        shell: pwsh
+        working-directory: src
+        run: |
+          python scripts/build_lunatranslator.py cpp x64 win10
+          python scripts/build_lunatranslator.py hook x64 win10
+
+      - name: Build embedded Python runtime
+        shell: pwsh
+        working-directory: src
+        run: python scripts/build_lunatranslator.py pyrt x64 3.13.13 win10
+
+      - name: Assemble packaged application
+        shell: pwsh
+        working-directory: src
+        run: python scripts/build_lunatranslator.py merge x64 win10
+
+      - name: Run packaged GUI smoke test
+        shell: pwsh
+        run: python src/scripts/smoke_gui.py src/build/LunaTranslator_x64/LunaTranslator.exe
+
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LunaTranslator_x64_win10
+          path: src/build/LunaTranslator_x64
+          if-no-files-found: error

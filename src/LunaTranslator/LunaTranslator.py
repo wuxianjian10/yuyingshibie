@@ -145,6 +145,16 @@ class HistoryHelper:
 
 
 class BASEOBJECT(QObject):
+    mssr_state_changed = pyqtSignal()
+
+    def mssr_target_description(self):
+        pid = self.mssr_target_pid
+        if not pid:
+            return "等待选择目标进程"
+        title = windows.GetWindowText(self.__hwnd) if self.__hwnd else ""
+        name = os.path.basename(NativeUtils.GetProcessFileName(pid) or "")
+        return "{} | {} | PID {}".format(title or "无标题窗口", name, pid)
+
     setstylesheetsignal = pyqtSignal()
     safeinvokefunction = pyqtSignal(object)
     setimage = pyqtSignal(QImage)
@@ -330,6 +340,11 @@ class BASEOBJECT(QObject):
         self._internal_reader = None
         self.reader_uid = None
         self.__hwnd = None
+        self.mssr_target_pid = 0
+        self.mssr_target_timer = QTimer(self)
+        self.mssr_target_timer.setInterval(1000)
+        self.mssr_target_timer.timeout.connect(self.check_mssr_target)
+        self.mssr_target_timer.start()
         self.gameuid = 0
         self.autoswitchgameuid = True
         self.istriggertoupdate = False
@@ -1235,9 +1250,46 @@ class BASEOBJECT(QObject):
         self.reader_uid = uuid.uuid4()
         self.reader = self.loadreader(use, uid=self.reader_uid)
 
+    def check_mssr_target(self):
+        pid = self.mssr_target_pid
+        if pid and not NativeUtils.IsProcessRunning(pid):
+            self.mssr_target_pid = 0
+            self.__hwnd = None
+            if isinstance(self.textsource, mssr) and self.mssr_processloopback_enabled:
+                self.textsource.set_target_pid(0)
+            self.mssr_state_changed.emit()
+            self.translation_ui.displayglobaltooltip.emit("目标进程已退出，已停止进程音频采集，请重新选择")
+
+    @property
+    def mssr_processloopback_enabled(self):
+        return globalconfig["sourcestatus2"]["mssr"].get("processloopback", True)
+
+    def set_mssr_processloopback(self, enabled):
+        globalconfig["sourcestatus2"]["mssr"]["processloopback"] = bool(enabled)
+        if isinstance(self.textsource, mssr):
+            self.textsource.set_processloopback(enabled)
+        self.translation_ui.refreshtooliconsignal.emit()
+        self.mssr_state_changed.emit()
+
+    def toggle_mssr_processloopback(self):
+        self.set_mssr_processloopback(not self.mssr_processloopback_enabled)
+
     @tryprint
     def selectprocess(self, selectedp, title):
         pids, pexe, hwnd = selectedp
+        if globalconfig["sourcestatus2"]["mssr"]["use"]:
+            pid = windows.GetWindowThreadProcessId(hwnd) if hwnd else 0
+            pid = pid or next(iter(NativeUtils.collect_running_pids(pids)), 0)
+            if not pid:
+                self.displayinfomessage(_TR("目标进程已退出，请重新选择"), "<msg_error_Origin>")
+                return
+            self.__hwnd = hwnd
+            self.mssr_target_pid = int(pid)
+            if isinstance(self.textsource, mssr):
+                self.textsource.set_target_pid(pid, hwnd)
+            self.mssr_state_changed.emit()
+            self.translation_ui.displayglobaltooltip.emit(self.mssr_target_description())
+            return
         if len(NativeUtils.collect_running_pids(pids)) == 0:
             return
         if not title:
@@ -1442,7 +1494,9 @@ class BASEOBJECT(QObject):
                 self.commonstylebase, self.selectprocess, self.hookselectdialog
             )
             if self.AttachProcessDialog:
-                self.AttachProcessDialog.show()
+                self.AttachProcessDialog.showNormal()
+                self.AttachProcessDialog.raise_()
+                self.AttachProcessDialog.activateWindow()
         except:
             print_exc()
 

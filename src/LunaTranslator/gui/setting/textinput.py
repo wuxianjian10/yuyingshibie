@@ -1,4 +1,8 @@
 from qtsymbols import *
+try:
+    from PyQt5.QtGui import QDesktopServices
+except ImportError:
+    from PyQt6.QtGui import QDesktopServices
 import functools, NativeUtils
 import gobject, os, re, functools
 from myutils.config import globalconfig, static_data
@@ -393,17 +397,130 @@ def sources(_):
     return mssrsource
 
 
-def hhfordirect(self, __vis, paths):
 
+
+def _open_speech_url(url):
+    """Open an official manual-download page without downloading anything."""
+    QDesktopServices.openUrl(QUrl(url))
+
+
+def _copy_speech_pfn(pfn):
+    QApplication.clipboard().setText(pfn)
+    try:
+        gobject.base.displayinfomessage("已复制 PackageFamilyName", "<msg_info_refresh>")
+    except Exception:
+        pass
+
+
+def _speech_download_widget():
+    store_url = "https://store.rg-adguard.net/"
+    rows = [
+        [
+            LLabel("说明"),
+            LLabel("手动下载：打开网页，在输入框选择 PackageFamilyName，然后粘贴下方完整名称。"),
+        ],
+        [
+            LLabel("运行时/中日英模型"),
+            QPushButton("打开 DirectLiveCaptions.zip 页面"),
+        ],
+    ]
+    rows[1][1].clicked.connect(
+        lambda: _open_speech_url("https://lunatranslator.org/Resource/DirectLiveCaptions.zip")
+    )
+    for language, locale in (("EN", "en-US"), ("KO", "ko-KR"), ("JA", "ja-JP")):
+        pfn = "MicrosoftWindows.Speech.{}.1_cw5n1h2txyewy".format(locale)
+        line = QLineEdit(pfn)
+        line.setReadOnly(True)
+        line.setMinimumWidth(360)
+        open_button = QPushButton("打开下载页")
+        copy_button = QPushButton("复制 PFN")
+        open_button.clicked.connect(lambda _=False, url=store_url: _open_speech_url(url))
+        copy_button.clicked.connect(lambda _=False, value=pfn: _copy_speech_pfn(value))
+        rows.append([LLabel(language), line, open_button, copy_button])
+    container = QWidget()
+    layout = QVBoxLayout(container)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(4)
+    for row in rows:
+        layout.addWidget(getboxwidget(row))
+    note = LLabel(
+        "下载后请手动解压到软件目录。较新的加密语言包/运行时可能与当前 MSSR 不兼容；"
+        "请优先使用上方兼容包，遇到版本不兼容时查看语音识别说明。"
+    )
+    note.setWordWrap(True)
+    layout.addWidget(note)
+    return container
+
+
+def _sync_mssr_process_state(switch, status):
+    blocker = QSignalBlocker(switch)
+    switch.setChecked(gobject.base.mssr_processloopback_enabled)
+    del blocker
+    status.setText(gobject.base.mssr_target_description())
+
+
+def _mssr_process_widget(self):
+    switch = getsimpleswitch(
+        globalconfig["sourcestatus2"]["mssr"],
+        "processloopback",
+        callback=gobject.base.set_mssr_processloopback,
+        default=True,
+    )
+    status = LLabel()
+    status.setWordWrap(True)
+    target_button = getIconButton(
+        gobject.base.createattachprocess,
+        icon="fa.crosshairs",
+        fix=False,
+        tips="选择目标进程",
+    )
+    target_button.setText("选择目标进程")
+    _sync_mssr_process_state(switch, status)
+    gobject.base.mssr_state_changed.connect(
+        lambda: _sync_mssr_process_state(switch, status)
+    )
+    return getboxwidget(
+        [
+            getsmalllabel("处理目标进程音频"),
+            switch,
+            target_button,
+            status,
+        ]
+    )
+
+
+def _refresh_speech_models(self):
+    vis, paths = MSSR.findallmodel()
+    combo = getattr(self, "_srmodelcombo", None)
+    if combo is None:
+        return
+    selected = globalconfig["sourcestatus2"]["mssr"].get("path")
+    combo.blockSignals(True)
+    combo.clear()
+    combo.addItems(vis, internals=paths)
+    combo.setCurrentData(selected if selected in paths else (paths[0] if paths else None))
+    combo.blockSignals(False)
+    if paths:
+        globalconfig["sourcestatus2"]["mssr"]["path"] = combo.currentData()
+
+
+def hhfordirect(self, __vis, paths):
+    modelcombo = getsimplecombobox(
+        __vis,
+        globalconfig["sourcestatus2"]["mssr"],
+        "path",
+        internal=paths,
+        callback=lambda _: gobject.base.textsource.init(),
+    )
+    self._srmodelcombo = modelcombo
     return getboxwidget(
         [
             getsmalllabel("语言"),
-            D_getsimplecombobox(
-                __vis,
-                globalconfig["sourcestatus2"]["mssr"],
-                "path",
-                internal=paths,
-                callback=lambda _: gobject.base.textsource.init(),
+            modelcombo,
+            D_getIconButton(
+                functools.partial(_refresh_speech_models, self),
+                icon="fa.refresh",
+                tips="刷新已安装模型",
             ),
             "",
             getsmalllabel("刷新间隔"),
@@ -494,8 +611,6 @@ def _setlazywidgetenabled(self, attr, en):
 
 def getsrgrid(self):
     __vis, paths = MSSR.findallmodel()
-    if not paths and not gobject.sys_ge_win_10:
-        return [["系统不支持"]]
 
     if os.path.exists(LiveCaptions.lcexe):
         __w = modesW(self, __vis, paths)
@@ -504,8 +619,20 @@ def getsrgrid(self):
     __w.setEnabled(globalconfig["sourcestatus2"]["mssr"]["use"])
     self._srsettingswidget = __w
 
+    process_row = _mssr_process_widget(self)
+    downloads = _speech_download_widget()
+    outer = QWidget()
+    layout = QVBoxLayout(outer)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(6)
+    layout.addWidget(process_row)
+    layout.addWidget(__w)
+    layout.addWidget(downloads)
+    outer.setEnabled(globalconfig["sourcestatus2"]["mssr"]["use"])
+    self._srsettingswidget = outer
+
     return [
-        [__w],
+        [outer],
     ]
 
 

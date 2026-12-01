@@ -178,50 +178,32 @@ class MSSR:
 
     @staticmethod
     def findallmodel(checkX=False, check=None):
-        __vis = []
-        paths = []
-        for _, p in [(None, check)] + NativeUtils.FindPackages(
-            "MicrosoftWindows.Speech."
-        ):
+        from myutils.speech_packages import discover_models
+
+        vis, paths = [], []
+        for path in discover_models(check=check):
             try:
-                lc, lv = MSSR.getlocaleandlv(p)
-                __vis.append(lc)
-            except:
+                locale, _ = MSSR.getlocaleandlv(path)
+            except (OSError, ValueError, KeyError):
                 continue
             if checkX:
-                return p
-            paths.append(p)
-        for _dir, _, __ in os.walk("."):
-            if os.path.basename(_dir).startswith("MicrosoftWindows.Speech."):
-                try:
-                    lc, lv = MSSR.getlocaleandlv(_dir)
-                    __vis.append(lc)
-                except:
-                    continue
-                if checkX:
-                    return _dir
-                paths.append(_dir)
-        if checkX:
-            return None
-        return __vis, paths
+                return path
+            vis.append(locale)
+            paths.append(path)
+        return None if checkX else (vis, paths)
 
     def finddlldirectory(self):
-        checkdir = lambda d: d and os.path.isfile(os.path.join(d, self.cogdll))
-        dllp = r"C:\Windows\SystemApps\MicrosoftWindows.Client.Core_cw5n1h2txyewy\LiveCaptions"
-        if checkdir(dllp):
-            return dllp
-        for _dir, _, __ in os.walk("."):
-            if checkdir(_dir):
-                return os.path.abspath(_dir)
+        from myutils.speech_packages import find_runtime
 
-        for _dir, _, __ in os.walk(r"C:\Windows\SystemApps"):
-            if checkdir(_dir):
-                return os.path.abspath(_dir)
+        return find_runtime(self.cogdll)
 
     cogdll = "Microsoft.CognitiveServices.Speech.extension.embedded.sr.dll"
 
     def __init__(self, ref: "mssr"):
         self.ref = ref
+        self.generation = ref.uuid
+        self.hwnd = ref.hwnd
+        self.target_pid = ref.target_pid
         self.curr = ""
         self.raw = ""
         self.cutter = ClearCutter()
@@ -244,13 +226,15 @@ class MSSR:
             dll,
             self.extralicense if (self.getlocaleandlv(path)[1] != "0") else "",
         )
-        self.hwndChanged(self.ref.hwnd)
+        self.target_ready = False
+        self.hwndChanged(self.hwnd, self.target_pid)
         self.listen()
-        if globalconfig.get("autorun", True):
-            self.runornot(True)
+        if self.ref.uuid == self.generation and not self.ref.ending:
+            self.runornot(globalconfig.get("autorun", True))
 
-    def runornot(self, _):
-        self.engine.runornot(_)
+    def runornot(self, run):
+        process_mode = globalconfig["sourcestatus2"]["mssr"].get("processloopback", True)
+        self.engine.runornot(bool(run) and (not process_mode or self.target_ready))
 
     def onclear(self):
         # 用清空这一刻识别器给出的完整原文作切口，而不是等下一次结果
@@ -271,14 +255,23 @@ class MSSR:
             ppid = _
         return ppid
 
-    def hwndChanged(self, hwnd):
-        self.engine.write_pid(self.gethwndppid(hwnd))
+    def hwndChanged(self, hwnd, pid=None):
+        process_mode = globalconfig["sourcestatus2"]["mssr"].get("processloopback", True)
+        pid = int(pid if pid is not None else self.gethwndppid(hwnd)) if process_mode else 0
+        self.target_ready = bool(pid and NativeUtils.IsProcessRunning(pid))
+        if process_mode and not self.target_ready:
+            self.engine.runornot(False)
+            return
+        self.engine.write_pid(pid)
+
 
     @property
     def extralicense(self):
         return globalconfig.get("MicrosoftWindows.Speech.License", "")
 
     def getsource(self):
+        if globalconfig["sourcestatus2"]["mssr"].get("processloopback", True):
+            return "loopback"
         sources = ["loopback", "i", "o"]
         ins = []
         outs = []
@@ -305,12 +298,14 @@ class MSSR:
     def listen(self):
         last = ""
         lastt = 0
-        uid = self.ref.uuid
+        uid = self.generation
         while (uid == self.ref.uuid) and (not self.ref.ending):
             try:
                 rec = self.engine.read_record()
             except BrokenPipeError:
                 break  # mssr 子进程已退出 / 管道断开，退出监听
+            if uid != self.ref.uuid or self.ref.ending:
+                break
             kind = rec[0]
             if kind == "error":
                 text = rec[1]
@@ -338,10 +333,7 @@ class MSSR:
                 increased = text[len(last) :] if text.startswith(last) else ""
                 last = text
                 thist = time.time()
-                if ok or (
-                    thist - lastt
-                    > globalconfig["sourcestatus2"]["mssr"]["refreshinterval"]
-                ):
+                if ok:
                     self.ref.dispatchtext(text, updateTranslate=True, statusok=ok)
                     lastt = thist
                 self.ref.updaterawtext(text)
@@ -360,26 +352,69 @@ class MSSR:
 
 class mssr(basetext):
     def end(self):
+        old = getattr(self, "engine", None)
         self.engine = None
+        self.uuid = uuid.uuid4()
+        if isinstance(old, MSSR):
+            old.runornot(False)
+            close = getattr(old.engine, "close", None)
+            if close:
+                close()
 
     def init(self):
         self.end()
-        self.hwnd = None
-        self.uuid = uuid.uuid4()
+        self.hwnd = getattr(self, "hwnd", None) or gobject.base.hwnd
+        self.target_pid = getattr(self, "target_pid", gobject.base.mssr_target_pid)
+        process_mode = globalconfig["sourcestatus2"]["mssr"].get("processloopback", True)
+        if process_mode and not (self.target_pid and NativeUtils.IsProcessRunning(self.target_pid)):
+            self.target_pid = 0
+            return  # Do not create a native/global capture session without a target.
         if (
-            os.path.exists(LiveCaptions.lcexe)
+            not process_mode
+            and os.path.exists(LiveCaptions.lcexe)
             and globalconfig["sourcestatus2"]["mssr"]["mode"] == "indirect"
         ):
             self.engine = LiveCaptions(self)
         else:
-            try:
-                self.engine = MSSR(self)
-            except Exception as e:
+            self._initialize_direct(self.uuid)
+
+    @threader
+    def _initialize_direct(self, generation):
+        try:
+            engine = MSSR(self)
+            if self.uuid != generation or self.ending:
+                engine.runornot(False)
+                return
+            self.engine = engine
+        except Exception as e:
+            if self.uuid == generation and not self.ending:
                 gobject.base.displayinfomessage(_TR(str(e)), "<msg_error_Origin>")
+
+    def set_target_pid(self, pid, hwnd=None):
+        pid = int(pid or 0)
+        self.hwnd = hwnd
+        self.target_pid = pid if pid > 0 and NativeUtils.IsProcessRunning(pid) else 0
+        if not self.target_pid:
+            self.end()
+            return
+        if isinstance(self.engine, MSSR):
+            self.engine.hwndChanged(hwnd, self.target_pid)
+            self.engine.runornot(self.isautorunning)
+        else:
+            self.init()
+
+    def set_processloopback(self, enabled):
+        globalconfig["sourcestatus2"]["mssr"]["processloopback"] = bool(enabled)
+        if enabled:
+            globalconfig["sourcestatus2"]["mssr"]["mode"] = "direct"
+        self.init()
 
     def hwndChanged(self, hwnd):
         self.hwnd = hwnd
-        if isinstance(self.engine, MSSR):
+        if globalconfig["sourcestatus2"]["mssr"].get("processloopback", True):
+            pid = windows.GetWindowThreadProcessId(hwnd) if hwnd else 0
+            self.set_target_pid(pid, hwnd)
+        elif isinstance(self.engine, MSSR):
             self.engine.hwndChanged(hwnd)
 
     def runornot(self, _):

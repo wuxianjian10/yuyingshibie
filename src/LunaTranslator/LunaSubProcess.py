@@ -228,11 +228,16 @@ class _Mssr:
             self.notify2,
         ]
         self.engine = NativeUtils.AutoKillProcess(args)
-        windows.WaitForSingleObject(NativeUtils.SimpleCreateEvent(self.waitsignal))
-        windows.WaitNamedPipe(self.pipename)
-        windows.WaitNamedPipe(self.pipename2)
+        if windows.WaitForSingleObject(NativeUtils.SimpleCreateEvent(self.waitsignal), 15000) != 0:
+            raise TimeoutError("语音助手启动超时：请检查 files/LunaSubprocess64.exe 和运行库")
+        if not windows.WaitNamedPipe(self.pipename, 5000) or not windows.WaitNamedPipe(self.pipename2, 5000):
+            raise TimeoutError("语音助手管道连接超时：请检查助手权限和安全软件拦截")
         self.hPipe = windows.CreateFile(self.pipename)
         self.hPipe2 = windows.CreateFile(self.pipename2)
+
+    def close(self):
+        # Releasing the owned kill-on-close job also unblocks read_record().
+        self.engine = None
 
     def write_pid(self, pid):
         windows.WriteFile(self.hPipe2, bytes(c_int(pid)))
