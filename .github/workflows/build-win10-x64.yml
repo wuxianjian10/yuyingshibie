@@ -52,6 +52,40 @@ jobs:
         working-directory: src
         run: python scripts/build_lunatranslator.py merge x64 win10
 
+      - name: Diagnose packaged Python startup
+        shell: pwsh
+        working-directory: src
+        run: |
+          @'
+          import os
+          import runpy
+          import sys
+          import tempfile
+          import traceback
+          from pathlib import Path
+
+          package_root = Path('build/LunaTranslator_x64').resolve()
+          with tempfile.TemporaryDirectory(prefix='luna-python-diagnose-') as profile:
+              os.chdir(package_root)
+              os.environ['PATH'] = ';'.join([
+                  str(package_root / 'files' / 'DLL64'),
+                  str(package_root / 'files' / 'runtime3.13-64'),
+                  os.environ.get('PATH', ''),
+              ])
+              sys.path.insert(0, str(package_root / 'LunaTranslator'))
+              sys.path.insert(0, str(package_root / 'files' / 'runtime3.13-64'))
+              sys.argv = [
+                  str(package_root / 'LunaTranslator' / 'main.py'),
+                  '--userconfig', str(Path(profile) / 'userconfig'),
+                  '--smoke-report', str(Path(profile) / 'gui-report.json'),
+              ]
+              try:
+                  runpy.run_path(str(package_root / 'LunaTranslator' / 'main.py'), run_name='__main__')
+              except BaseException:
+                  traceback.print_exc()
+          '@ | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'diagnose_python.py') -Encoding UTF8
+          python (Join-Path $env:RUNNER_TEMP 'diagnose_python.py')
+
       - name: Diagnose packaged GUI startup
         shell: pwsh
         working-directory: src
