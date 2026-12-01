@@ -146,15 +146,7 @@ jobs:
               })
           (out / 'gui-launch.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
           print(json.dumps(record, indent=2))
-          $packagedExecutable = Join-Path $env:GITHUB_WORKSPACE 'src/build/LunaTranslator_x64/LunaTranslator.exe'
-          Get-Item $packagedExecutable | Format-List FullName,Length,CreationTimeUtc
-          Get-AuthenticodeSignature $packagedExecutable | Format-List Status,StatusMessage
-          where.exe cdb.exe 2>$null
-          where.exe dumpbin.exe 2>$null
-          Get-WinEvent -LogName Application -MaxEvents 30 -ErrorAction SilentlyContinue |
-            Where-Object { $_.TimeCreated -gt (Get-Date).AddMinutes(-10) } |
-            Select-Object TimeCreated,ProviderName,Id,LevelDisplayName,Message |
-            Out-File (Join-Path $env:GITHUB_WORKSPACE 'diagnostics/application-events.txt') -Width 300
+
           '@ | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'capture_gui.py') -Encoding UTF8
           python (Join-Path $env:RUNNER_TEMP 'capture_gui.py')
 

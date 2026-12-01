@@ -28,25 +28,10 @@ from gui.fluent.expander import ExExpander, makeexpander
 from gui.fluent import repolish_style
 from gui.setting.display_ui import switch_darklight
 from language import UILanguages, Languages
-from myutils.updater import versionchecktask
 
 
-def createversionlabel():
-
-    versionlabel = LinkLabel()
-    versionlabel.setOpenExternalLinks(False)
-    versionlabel.linkActivated.connect(lambda _: os.startfile(dynamiclink("ChangeLog")))
-
-    gobject.base.connectsignal(
-        gobject.base.versiontextsignal,
-        functools.partial(versionlabelmaybesettext, versionlabel),
-    )
-    return versionlabel
 
 
-def versionlabelmaybesettext(versionlabel: QLabel, x):
-    x = '<a href="fuck">{}</a>'.format(x)
-    versionlabel.setText(x)
 
 
 def delayloadlinks(key):
@@ -113,28 +98,6 @@ def changeUIlanguage(_):
         pass
 
 
-def updatexx(self):
-    return getboxlayout(
-        [
-            D_getsimpleswitch(
-                globalconfig,
-                "autoupdate",
-                callback=lambda _: (
-                    versionchecktask.put(_),
-                    (
-                        self.aboutlayout.layout().setRowVisible(2, False)
-                        if not _
-                        else ""
-                    ),
-                ),
-                default=True,
-            ),
-            getsmalllabel(""),
-            getsmalllabel("最新版本"),
-            createversionlabel,
-            "",
-        ]
-    )
 
 
 class MDLabel(LinkLabel):
@@ -466,35 +429,7 @@ def setTab_about(self: QWidget, basel):
         default=0,
     )
 
-    # 自动更新
-    update_switch = D_getsimpleswitch(
-        globalconfig, "autoupdate",
-        callback=lambda _: versionchecktask.put(_),
-        default=True,
-    )()
-    self.downloadprogress = QProgressBar(self)
-    self.downloadprogress.setRange(0, 10000)
-    self.downloadprogress.setAlignment(
-        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-    )
-    self.downloadprogress.setVisible(False)
-    version_link = createversionlabel()
 
-    # 自动更新折叠卡（子项 = 最新版本）
-
-    updateexp = makeexpander(
-        "自动更新",
-        trailing=update_switch,
-        content=[getboxwidget(["最新版本", 1, version_link]), self.downloadprogress],
-    )
-    updateexp.setContentPanelVisible(self.downloadprogress, False)
-    # 自动更新进度回调（进度条是折叠卡子项，连带面板显隐）——须在
-    # updateexp 创建后连接：connectsignal 对缓存信号会立即回调
-    gobject.base.connectsignal(
-        gobject.base.progresssignal4,
-        lambda text, val: _progresssignal4_card(
-            updateexp, self.downloadprogress, text, val),
-    )
 
     # LICENSE 折叠（ExExpander，同 Gallery 强调色折叠面板的用法）
 
@@ -562,18 +497,8 @@ def setTab_about(self: QWidget, basel):
     grid = [
         [(makecardrow("界面语言", lang_holder), 0)],
         [(makecardrow("应用主题", make_trailing_combo(darklight_combo)), 0)],
-        [(updateexp, 0)],
+
         [(aboutwidget(), 0)],
         [(license_expander, 0)],
     ]
     makescrollgrid(grid, basel)
-
-
-def _progresssignal4_card(expander, progressbar: QProgressBar, text, val):
-    progressbar.setValue(val)
-    progressbar.setFormat(text)
-    visible = bool(val or text)
-    progressbar.setVisible(visible)
-    # 子项面板随进度条显隐；不自动展开卡片（用户想看自己点开）
-    expander.setContentPanelVisible(progressbar, visible)
-

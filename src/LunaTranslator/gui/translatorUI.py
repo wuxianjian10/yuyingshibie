@@ -30,7 +30,7 @@ from myutils.utils import (
 )
 from myutils.hwnd import grabwindow, getExeIcon
 from NativeUtils import getcurrexe
-from myutils.updater import doupdate
+
 from gui.qevent import TransparentChangedEvent
 from gui.dialog_memory import dialog_memory
 from gui.rendertext.texttype import TextType, SpecialColor
@@ -1759,8 +1759,7 @@ class TranslatorWindow(resizableframeless):
                         "\n\n".join(errors),
                     )
                 self.tryremoveuseless()
-                if not gobject.base.willshutdown:
-                    doupdate()
+
         except:
             print_exc()
 

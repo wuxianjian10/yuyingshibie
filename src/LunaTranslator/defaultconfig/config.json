@@ -384,8 +384,8 @@
             "mssr_process_toggle": {
                 "use": true,
                 "tip": "进程音频识别：开启/关闭",
-                "icon": "fa.volume-high",
-                "icon2": "fa.volume-xmark",
+                "icon": "fa.volume-up",
+                "icon2": "fa.volume-off",
                 "align": 2,
                 "belong": ["mssr"]
             },

@@ -83,7 +83,7 @@ from tts.basettsclass import TTSbase
 from cishu.cishubase import cishubase
 from translator.basetranslator import basetrans
 from textio.textoutput.outputerbase import Base as outputerbase
-from myutils.updater import versioncheckthread
+
 from gui.qevent import DarkLightChangedEvent
 from gui.setting.translate import autostartllamacpp
 from collections import OrderedDict
@@ -314,7 +314,7 @@ class BASEOBJECT(QObject):
         self.willshutdown = False
         self.history = HistoryHelper()
         self.currentisdark = None
-        self.update_avalable = False
+
         self.translators: "dict[str, basetrans]" = {}
         self.cishus: "dict[str, cishubase]" = {}
         self.specialreaders: "dict[object, TTSbase]" = {}
@@ -347,7 +347,7 @@ class BASEOBJECT(QObject):
         self.mssr_target_timer.start()
         self.gameuid = 0
         self.autoswitchgameuid = True
-        self.istriggertoupdate = False
+
         self.service = TCPService()
         registerall(self.service)
 
@@ -1740,9 +1740,6 @@ class BASEOBJECT(QObject):
     def __trayclicked(self):
         self.trayclicked()
 
-    def triggertoupdate(self):
-        self.istriggertoupdate = True
-        NativeUtils.dispatchcloseevent()
 
     def leftclicktray(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
@@ -1865,7 +1862,7 @@ class BASEOBJECT(QObject):
         self.somedatabase = somedatabase()
         NativeUtils.CreateUrlProtocol(getcurrexe())
         self.serviceinit()
-        versioncheckthread()
+
         autostartllamacpp()
 
         font = QFont()
