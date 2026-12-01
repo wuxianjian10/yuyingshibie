@@ -381,9 +381,14 @@ class mssr(basetext):
     @threader
     def _initialize_direct(self, generation):
         try:
+            if self.uuid != generation or self.ending:
+                return
             engine = MSSR(self)
             if self.uuid != generation or self.ending:
                 engine.runornot(False)
+                close = getattr(engine.engine, "close", None)
+                if close:
+                    close()
                 return
             self.engine = engine
         except Exception as e:
@@ -396,12 +401,10 @@ class mssr(basetext):
         self.target_pid = pid if pid > 0 and NativeUtils.IsProcessRunning(pid) else 0
         if not self.target_pid:
             self.end()
-            return
-        if isinstance(self.engine, MSSR):
-            self.engine.hwndChanged(hwnd, self.target_pid)
-            self.engine.runornot(self.isautorunning)
-        else:
-            self.init()
+            return False
+        # A fresh stream/recognizer avoids stopped capture state and old audio.
+        self.init()
+        return True
 
     def set_processloopback(self, enabled):
         globalconfig["sourcestatus2"]["mssr"]["processloopback"] = bool(enabled)
@@ -417,9 +420,11 @@ class mssr(basetext):
         elif isinstance(self.engine, MSSR):
             self.engine.hwndChanged(hwnd)
 
-    def runornot(self, _):
-        if isinstance(self.engine, MSSR):
-            self.engine.runornot(_)
+    def runornot(self, run):
+        if not run and isinstance(self.engine, MSSR):
+            self.end()
+        elif run and self.engine is None:
+            self.init()
 
     def onclear(self):
         if self.engine:

@@ -53,8 +53,12 @@ class FakeNativeMSSR:
         self.license_text = license_text
         self.pid_writes = []
         self.run_calls = []
+        self.closed = False
         self.records = list(type(self).pending_records)
         type(self).created.append(self)
+
+    def close(self):
+        self.closed = True
 
     def write_pid(self, pid):
         self.pid_writes.append(pid)
@@ -290,6 +294,19 @@ class ProcessAudioLifecycleTests(unittest.TestCase):
 
         self.assertEqual([text for text, _ in source.translations], ["final"])
         self.assertEqual(source.raw_updates, ["partial", "final"])
+
+    def test_switch_target_rebuilds_and_closes_old_session(self):
+        source = mssr_module.mssr()
+        NATIVE.running_pids.update([4321, 5678])
+        source.set_target_pid(4321, hwnd=99)
+        _drain_deferred_calls()
+        old = FakeNativeMSSR.created[0]
+        source.set_target_pid(5678, hwnd=100)
+        _drain_deferred_calls()
+        self.assertTrue(old.closed)
+        self.assertEqual(len(FakeNativeMSSR.created), 2)
+        self.assertEqual(FakeNativeMSSR.created[1].pid_writes, [5678])
+        self.assertEqual(source.engine.raw, "")
 
     @staticmethod
     def assert_created_native():

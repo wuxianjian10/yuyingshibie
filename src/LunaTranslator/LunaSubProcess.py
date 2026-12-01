@@ -236,8 +236,14 @@ class _Mssr:
         self.hPipe2 = windows.CreateFile(self.pipename2)
 
     def close(self):
-        # Releasing the owned kill-on-close job also unblocks read_record().
+        # Close the kill-on-close job even if another Python frame retains it.
+        process = self.engine
         self.engine = None
+        job = getattr(process, "_refkep", None)
+        if job:
+            windows.CloseHandle(job)
+            job.detach()
+
 
     def write_pid(self, pid):
         windows.WriteFile(self.hPipe2, bytes(c_int(pid)))

@@ -153,7 +153,8 @@ int mssr(int argc, wchar_t *argv[])
         std::atomic<bool> running{false};
         {
             DWORD _, initpid = 0;
-            ReadFile(hPipe2, &initpid, 4, &_, NULL);
+            if (!ReadFile(hPipe2, &initpid, 4, &_, NULL) || _ != 4)
+                return 1;
             pid.store(initpid);
         }
         if (wcscmp(argv[5], L"loopback") == 0)
@@ -187,7 +188,7 @@ int mssr(int argc, wchar_t *argv[])
                     {
             DWORD _;
             DWORD newpid;
-            while (ReadFile(hPipe2, &newpid, 4, &_, NULL))
+            while (ReadFile(hPipe2, &newpid, 4, &_, NULL) && _ == 4)
             {
                 pid.store(newpid);
                 if (running.load())

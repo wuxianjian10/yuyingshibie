@@ -35,8 +35,9 @@ class SpeechPackageDiscoveryTests(unittest.TestCase):
                 models = speech_packages.discover_models()
                 found_runtime = speech_packages.find_runtime()
 
-            self.assertEqual(models, [str(model.resolve())])
-            self.assertEqual(found_runtime, str(runtime.resolve()))
+            self.assertEqual(len(models), 1)
+            self.assertTrue(os.path.samefile(models[0], model))
+            self.assertTrue(os.path.samefile(found_runtime, runtime))
 
     def test_nested_model_is_not_discovered(self):
         with tempfile.TemporaryDirectory() as temp:
